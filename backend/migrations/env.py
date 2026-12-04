@@ -1,13 +1,12 @@
 import asyncio
 from logging.config import fileConfig
 
+from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
-from alembic import context
+from sqlmodel import SQLModel
 
 from app.core.config import settings
-
-from sqlmodels import SQLMODEL
 
 # Import your models here
 # from app.models.user import User
@@ -17,7 +16,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-target_metadata = SQLMODEL.metadata
+target_metadata = SQLModel.metadata
 
 
 def run_migrations_offline() -> None:

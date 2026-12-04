@@ -10,7 +10,7 @@ RUN --mount=type=secret,id=pip_ca,target=/etc/ssl/certs/ca-certificates.crt \
 
 COPY app ./app
 COPY alembic.ini .
-COPY alembic ./alembic
+COPY migrations ./migrations
 RUN chmod -R a+rX /srv/dataforge
 
 USER 10001:10001
