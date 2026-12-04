@@ -1,6 +1,6 @@
-# DataForge
+# DataCraft
 
-DataForge is a data integration and versioning project. Step 1 provides a FastAPI service, a PostgreSQL 16 database, and Alembic migrations.
+DataCraft is a data integration and versioning project. Step 1 provides a FastAPI service, a PostgreSQL 16 database, and Alembic migrations.
 
 ## Start the backend
 
@@ -35,14 +35,14 @@ Query the migration record directly in PostgreSQL.
 docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), version_num FROM alembic_version"'
 ```
 
-With the sample settings the row contains `dataforge` and `0001_baseline`.
+With the sample settings the row contains `datacraft` and `0001_baseline`.
 
 ## Build behind a TLS-inspecting proxy
 
 If the build reports a certificate verification error and your Linux host trusts the proxy through its system CA bundle, run this build from the repository root before the startup commands. This was the extra build command used in the cloud workspace. BuildKit mounts the bundle for the dependency installation step.
 
 ```sh
-docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t dataforge-api ./backend
+docker build --secret id=pip_ca,src=/etc/ssl/certs/ca-certificates.crt -t datacraft-api ./backend
 ```
 
 ## Stop the services
