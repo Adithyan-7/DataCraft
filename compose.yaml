@@ -1,4 +1,4 @@
-name: dataforge
+name: datacraft
 
 services:
   db:

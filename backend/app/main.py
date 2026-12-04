@@ -16,7 +16,7 @@ async def lifespan(app: FastAPI):
         await engine.dispose()
 
 
-app = FastAPI(title="DataForge", lifespan=lifespan)
+app = FastAPI(title="DataCraft", lifespan=lifespan)
 
 
 @app.get("/health", summary="Check the API process")
