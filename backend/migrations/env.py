@@ -6,10 +6,8 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import SQLModel
 
+import app.models  # Register the tables in SQLModel.metadata.
 from app.core.config import settings
-
-# Import your models here
-# from app.models.user import User
 
 config = context.config
 

@@ -13,7 +13,7 @@ docker compose exec api alembic upgrade head
 docker compose exec api alembic current
 ```
 
-Expect `0001_baseline (head)`. The initial revision establishes the migration history in the `alembic_version` table. Future steps add the application tables.
+Expect `0002_tenant_membership (head)`. This revision adds global users, organizations, workspaces, their membership tables, and refresh-token records.
 
 Compose uses a named volume for PostgreSQL. On subsequent starts, keep your existing `.env` and repeat the Compose and migration commands. The sample credentials are for local development. Set your database credentials before the first startup. The API listens on the loopback interface on port 8002 by default. Change `API_PORT` in `.env` if necessary and use the new port in the URLs below.
 
