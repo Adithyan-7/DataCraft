@@ -1,18 +1,17 @@
-from app.models.organization import Organization
-from app.models.organization_member import OrganizationMember
-from app.models.refresh_token import RefreshToken
-from app.models.roles import OrganizationRole, WorkspaceRole
-from app.models.user import User
-from app.models.workspace import Workspace
-from app.models.workspace_member import WorkspaceMember
+from .invitation import Invitation
+from .organization import Organization
+from .organization_member import OrganizationMember
+from .refresh_token import RefreshToken
+from .user import User
+from .workspace import Workspace
+from .workspace_member import WorkspaceMember
 
 __all__ = [
+    "Invitation",
     "Organization",
     "OrganizationMember",
-    "OrganizationRole",
     "RefreshToken",
     "User",
     "Workspace",
     "WorkspaceMember",
-    "WorkspaceRole",
 ]
