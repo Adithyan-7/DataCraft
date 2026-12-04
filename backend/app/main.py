@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 
+from asyncpg.exceptions import PostgresError
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -9,8 +10,10 @@ from app.database.connection import engine
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    yield
-    engine.dispose()
+    try:
+        yield
+    finally:
+        await engine.dispose()
 
 
 app = FastAPI(title="DataForge", lifespan=lifespan)
@@ -22,11 +25,11 @@ def health() -> dict[str, str]:
 
 
 @app.get("/ready", summary="Check the PostgreSQL connection")
-def ready() -> dict[str, str]:
+async def ready() -> dict[str, str]:
     try:
-        with engine.connect() as connection:
-            connection.execute(text("SELECT 1")).scalar_one()
-    except SQLAlchemyError as exc:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except (SQLAlchemyError, PostgresError, OSError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
