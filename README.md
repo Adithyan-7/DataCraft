@@ -8,18 +8,20 @@ Install Docker with the Compose v2 plugin. Run these commands from the repositor
 
 ```sh
 cp .env.example .env
+printf 'JWT_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+printf 'OTP_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
 docker compose up --build -d --wait
 docker compose exec api alembic upgrade head
 docker compose exec api alembic current
 ```
 
-Expect `0003_tenant_lifecycle (head)`. Alembic upgrades a new database or an existing DataCraft database at `0001_baseline` or `0002_tenant_membership`.
+Expect `6880547c20a8 (head)`. Alembic upgrades both a new database and an existing Step 1 database at `0001_baseline`.
 
-Compose uses a named volume for PostgreSQL. On subsequent starts, keep your existing `.env` and repeat the Compose and migration commands. The sample credentials are for local development. Set your database credentials before the first startup. The API listens on the loopback interface on port 8002 by default. Change `API_PORT` in `.env` if necessary and use the new port in the URLs below.
+Compose uses a named volume for PostgreSQL. For an existing installation, keep any existing secrets and generate each missing `JWT_SECRET` or `OTP_SECRET` independently in `.env` before recreating the API container. Existing unverified users can request a verification code with their registered email. On subsequent starts, keep your existing `.env` and repeat the Compose and migration commands. The sample credentials are for local development. Set your database credentials before the first startup. The API listens on the loopback interface on port 8002 by default. Change `API_PORT` in `.env` if necessary and use the new port in the URLs below.
 
 ## Verify the running services
 
-Open [Swagger UI](http://127.0.0.1:8002/docs) to see the available endpoints. Fetch the OpenAPI schema and check both probes from a terminal.
+Open [Scalar](http://127.0.0.1:8002/scalar) to explore and call the API. Swagger UI is also available at `/docs`. Fetch the OpenAPI schema and check both probes from a terminal.
 
 ```sh
 curl -fsS http://127.0.0.1:8002/openapi.json
@@ -35,7 +37,69 @@ Query the migration record directly in PostgreSQL.
 docker compose exec -T db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT current_database(), version_num FROM alembic_version"'
 ```
 
-With the sample settings the row contains `datacraft` and `0003_tenant_lifecycle`.
+With the sample settings the row contains `datacraft` and `6880547c20a8`.
+
+## Authentication API
+
+Send JSON to `/api/v1/auth`. Register with `username`, `email`, and a 12–256 character `password`. With the default settings, registration and password login each return a challenge ID and expiry. Read the emailed code and submit it with the challenge ID as JSON. Successful login confirmation creates a device session.
+
+| Method | Route under `/api/v1/auth` | Credentials | Result |
+| --- | --- | --- | --- |
+| POST | `/register` | Registration JSON | 201 with signup challenge |
+| POST | `/login` | Email and password JSON | Login challenge |
+| POST | `/verify-email/request` | Email | Request a fresh signup challenge |
+| POST | `/verify-email/confirm` | Challenge ID and OTP | Verified public profile |
+| POST | `/login/confirm` | Challenge ID and OTP | Access JWT and refresh/CSRF cookies |
+| POST | `/forgot-password` | Email | Generic challenge response |
+| POST | `/forgot-password/verify` | Challenge ID and OTP | Single-use reset token |
+| POST | `/reset-password` | Reset token and new password | 204, existing devices signed out |
+| POST | `/refresh` | Refresh cookie and CSRF header | New JWT and rotated cookies |
+| POST | `/logout` | Refresh cookie and CSRF header | 204, current device revoked |
+| POST | `/logout-all` | Bearer JWT | 204, all devices revoked |
+| GET | `/me` | Bearer JWT | Current user |
+| GET | `/sessions` | Bearer JWT | Active devices and session IDs |
+| DELETE | `/sessions/{id}` | Bearer JWT | 204, selected device revoked |
+
+Use HTTPS for the browser client and serve it on the API's origin. Keep the access token in memory and send it as `Authorization: Bearer <token>`. The refresh token is a Secure, HttpOnly, SameSite=Strict cookie. For refresh and logout, read the current `__Host-datacraft-csrf` cookie and send its value in `X-CSRF-Token`. Read it again after rotation. Serialize refresh requests in the client because presenting a consumed refresh token revokes that device.
+
+The defaults are 15 minutes for an HS256 access token, seven days for a refresh token, and 30 days for the absolute session lifetime. Passwords use Argon2id. PostgreSQL stores refresh-token hashes and is authoritative for session revocation, including account deactivation. Redis DB 0 caches revoked identifiers and enforces per-minute registration, login and refresh limits. A limit returns 429 with `Retry-After`. When Redis is unavailable those three endpoints return 503. Existing bearer authentication and logout continue using PostgreSQL.
+
+### Email delivery and recovery
+
+Compose captures development email in Mailpit. Open its inbox at `http://127.0.0.1:8025`. The sample sender is `DataCraft <notifications@example.com>`. When running the API directly on the host, set `SMTP_HOST` and `SMTP_PORT` to a reachable SMTP listener. For a provider, configure its SMTP host, port, STARTTLS, sender address and credentials in your private environment.
+
+Use `{"challenge_id":"<uuid>","otp":"<emailed code>"}` for confirmation. The defaults allow five attempts per challenge, a 60-second resend cooldown and five sends per address and purpose per hour. Codes and reset tokens expire after five minutes. Password changes invalidate outstanding login and recovery proofs and revoke device sessions. A forgot-password request returns the same response shape for eligible and unknown emails. To finish recovery, submit `{"reset_token":"<token>","new_password":"<new password>"}`.
+
+Signup verification and login OTP are enabled by default through `EMAIL_VERIFICATION_REQUIRED` and `LOGIN_OTP_REQUIRED`. Disabling the former makes registration return a public profile. Disabling the latter makes password login issue a session immediately. Invitation acceptance always requires verified email. If signup email delivery fails after account creation, retry through `/verify-email/request` after the cooldown.
+
+### Collaboration API
+
+Under `/api/v1`, use `/organizations` and `/organizations/{id}/workspaces` to create tenants and workspaces. The creator receives the owner or workspace admin membership in the same transaction. The organization and workspace routes also cover membership changes, archive and restore, ownership transfer, and administrator recovery. Collection endpoints accept `limit` (1–100) and `offset`. Workspace lists accept `archived` and invitation lists accept `status`.
+
+Create an invitation at `POST /invitations` with the organization ID, recipient email and organization role, or with the organization ID, workspace ID and workspace role. The recipient receives a plain-text token to submit to `POST /invitations/accept` while signed in. Use `/users/me` for profile changes and the nested `change-password` and `deactivate` routes for changes requiring the current password. The full request and response schemas are available at `/scalar`.
+
+### Sign in from Scalar with OAuth2
+
+Open `/scalar` and select **Authorize** under **DataCraftOAuth2**. Sign in with a registered DataCraft email and password in the authorization window. When prompted again, enter the same email and the emailed login code. Scalar verifies the returned state and exchanges the authorization code using S256 PKCE. You can then call a protected endpoint such as `GET /api/v1/auth/me`.
+
+The registered public client is `datacraft-scalar`. Its callback is `/api/v1/oauth/callback` on the configured public origin. The default Compose origin is `http://127.0.0.1:${API_PORT:-8002}`. If you open the docs at a different origin, set `OAUTH_PUBLIC_ORIGIN` to that exact origin and recreate the API container. Use HTTPS outside loopback development.
+
+`GET /api/v1/oauth/authorize` displays the sign-in and authorization form. `POST /api/v1/oauth/token` accepts the authorization code and verifier as URL-encoded form fields. Codes are single-use and expire in two minutes. The exchange issues a short-lived bearer JWT backed by a revocable device session. Authorize again in Scalar after expiry. The existing JSON login and cookie-based refresh flow remains available to application clients.
+
+Application endpoints live in `backend/app/api/routes/` and are registered in `backend/app/api/router.py`. The Scalar documentation handler lives in `backend/app/main.py`.
+
+### Workspace permissions
+
+Workspace routes depend on `workspace_access(Permission.…)` from `app/api/dependencies.py`. It checks the bearer session and the existing tenant-scoped permission policy. An active organization and explicit workspace membership are required. Archived workspaces allow reads and authorized restoration.
+
+| Action | Viewer | Contributor | Editor | Admin |
+| --- | --- | --- | --- | --- |
+| View workspace and datasets | Yes | Yes | Yes | Yes |
+| Edit an existing draft | — | — | Yes | Yes |
+| Publish a dataset | — | — | — | Yes |
+| Manage workspace members | — | — | — | Yes |
+
+`GET /api/v1/workspaces/{workspace_id}` uses the view permission. `POST /api/v1/workspaces/{workspace_id}/members` accepts a `user_id` and `role` and uses the member-management permission. Draft editing and publishing use `DATASET_UPDATE` and `DATASET_PUBLISH` when dataset routes are added.
 
 ## Week 2 relationships
 
@@ -75,6 +139,13 @@ Run these commands against a migrated test database. The lifecycle tests use ind
 ```sh
 docker compose exec -T api python - < backend/tests/test_tenant_models.py
 docker compose exec -T api python - < backend/tests/test_tenant_lifecycle.py
+```
+
+For the complete HTTP and service suite, install `backend/requirements-test.txt` in a Python 3.12 virtual environment. Point the backend settings at a test PostgreSQL database and a reachable Redis instance. From `backend/`, run:
+
+```sh
+alembic upgrade head
+python -m unittest discover -s tests -v
 ```
 
 ## Build behind a TLS-inspecting proxy
