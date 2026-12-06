@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
-from sqlalchemy import Index, text
+from sqlalchemy import DateTime, Index, text
 from sqlmodel import Field, Relationship, SQLModel
 
 from .organization_member import OrganizationMember
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from .invitation import Invitation
     from .organization import Organization
     from .refresh_token import RefreshToken
+    from .session import AuthSession
     from .workspace import Workspace
 
 
@@ -29,6 +30,10 @@ class User(SQLModel, table=True):
     full_name: str | None = Field(default=None, max_length=150)
     is_active: bool = Field(default=True)
     is_verified: bool = Field(default=False)
+
+    email_verified_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    password_changed_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
+    last_login_at: datetime | None = Field(default=None, sa_type=DateTime(timezone=True))
 
     created_at: datetime = timestamp_now()
     updated_at: datetime = timestamp_updated()
@@ -54,6 +59,9 @@ class User(SQLModel, table=True):
     )
     created_workspaces: list["Workspace"] = Relationship(
         back_populates="creator", passive_deletes="all"
+    )
+    sessions: list["AuthSession"] = Relationship(
+        back_populates="user", cascade_delete=True, passive_deletes=True
     )
     refresh_tokens: list["RefreshToken"] = Relationship(
         back_populates="user", cascade_delete=True, passive_deletes=True
